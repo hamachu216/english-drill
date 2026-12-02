@@ -327,7 +327,8 @@ function showResult() {
   const firsts = run.queue.map((s, i) => [s, run.grades[i]]).filter(([s, g]) => g != null && !s.retry);
   const n = firsts.length, count = (g) => firsts.filter(([, x]) => x === g).length, ok = firsts.filter(([, g]) => g >= OK).length, rate = n ? ok / n : 1;
   // To do again: what was missed — and, in the Phrase Drill, what wasn't said in full (the rest of the sentence is learned by saying it).
-  run.missed = [...new Set(firsts.map(([s, g]) => [byId.get(s.id), g]).filter(([c, g]) => g === MISS || (g === HINT && inFull(c))).map(([c]) => c))];
+  // Ids only: the run is saved, and a card carries its whole deck.
+  run.missed = [...new Set(firsts.filter(([s, g]) => g === MISS || (g === HINT && inFull(byId.get(s.id)))).map(([s]) => s.id))];
   const wrong = run.missed.length;
   show('result');
   $('result-score').textContent = `${ok}/${n}`;
@@ -343,7 +344,7 @@ function showResult() {
   $('miss-head').textContent = run.free ? 'もう一度チャレンジする問題' : run.mock ? '答えられなかった質問' : '明日もう一度出る問題';
   $('miss-head').hidden = !wrong;
   pop($('result'));
-  $('result-list').replaceChildren(...run.missed.map((c) =>
+  $('result-list').replaceChildren(...run.missed.map((id) => byId.get(id)).map((c) =>
     el('li', { className: 'card' }, el('p', { className: 'muted', textContent: c.ja ?? '' }), el('p', { className: 'en', textContent: (c.kind === 'qa' ? c.q : c.en) ?? c.collocation }))));
   $('next-round').textContent = run.mock ? '別の5問でもう一度' : !run.free ? 'もう少し続ける（約5分）' : wrong ? `${not}${wrong}問にもう一度挑戦` : `次の${run.size}問へ →`;
 }
@@ -368,7 +369,7 @@ $('start').onclick = () => { const s = session(); if (!s) startSession(state.set
 $('short').onclick = () => startSession(10);
 $('free').onclick = () => startFree(levelCards)();
 const mock = () => begin({ mock: true, queue: mockSession(cards, state.hist), idx: 0, grades: [] });
-$('next-round').onclick = () => (run.free ? playFree(run.missed, run.queue) : run.mock ? mock() : more());
+$('next-round').onclick = () => (run.free ? playFree(run.missed.map((id) => byId.get(id)), run.queue) : run.mock ? mock() : more());
 $('mock-start').onclick = mock;
 const startFree = (list) => () => { if (freeList !== list) { freeList = list; pool = []; } playFree(); };
 $('cd-start').onclick = startFree(phraseCards);

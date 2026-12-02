@@ -82,12 +82,22 @@ export function shares(recent) {
 const recent = (days, items, day) => byKind(span(days, addDays(day, -2 * WEEK + 1), day), items);
 export const mix = (days, items, day) => shares(recent(days, items, day));
 
-// Topics with at least two cards missed last time (back tomorrow), worst first.
+// Weak topics, worst first: at least two cards missed last time (back tomorrow), or a grammar topic none of whose started
+// cards was said unaided last time. A grammar topic started with a card or two before its turn for new cards rarely has
+// two misses (a hint lifts a card out of box 0), so without the second rule it would never get help.
 export function weakTopics(items, hist) {
-  const n = {};
-  for (const c of items) if (hist[c.id]?.box === 0) n[c.topic] = (n[c.topic] ?? 0) + 1;
-  return Object.keys(n).filter((t) => n[t] >= 2).sort((a, b) => n[b] - n[a]);
+  const missed = {}, stuck = {};
+  for (const c of items) {
+    const r = hist[c.id];
+    if (!r) continue;
+    missed[c.topic] = (missed[c.topic] ?? 0) + (r.box === 0);
+    stuck[c.topic] = (stuck[c.topic] ?? c.kind === 'grammar') && r.grade < OK;
+  }
+  return Object.keys(missed).filter((t) => missed[t] >= 2 || stuck[t]).sort((a, b) => missed[b] - missed[a]);
 }
+
+// A grammar card's form within its topic (`form` in the data: the past perfect, I wish …); a topic without forms is one form.
+const formOf = (c) => `${c.topic}/${c.form ?? ''}`;
 
 // How far each started topic has come: the highest box among its cards, capped at 2.
 // For a sentence frame this is the support level: 0 = frame shown, 1 = frame half hidden, 2 = no frame.
@@ -164,6 +174,7 @@ export function planSession({ items, hist, days, day, minutes, rand = Math.rando
   const idle = (c) => rec(c) && !due(c) && rec(c).last < day;
   const stage = stageOf(items, hist), weak = weakTopics(items, hist).filter((t) => !LATER.has(t)), wait = new Set([...knownTopics(items, hist), ...LATER]);
   const later = (c) => LATER.has(c.topic) && !(rec(c)?.due <= addDays(day, -PATIENCE));
+  const met = new Set(items.filter(rec).map(formOf)); // forms with a card answered: taught, with the example after it
   const counts = recent(days, items, day), share = shares(counts), fixed = Object.fromEntries(Object.entries(EVERY).map(([k, m]) => [k, Math.max(1, Math.round(minutes / m))]));
   const part = minutes * 60 * SPLIT, frames = part * share.pattern;
   const split = { pattern: frames, grammar: Math.max(minutes * 60 - frames - fixed.reply * SECONDS.reply - fixed.phrase * SECONDS.phrase, part * GRAMMAR_MIN) };
@@ -184,8 +195,10 @@ export function planSession({ items, hist, days, day, minutes, rand = Math.rando
     const reviews = pile.slice(0, Math.max(n - quota, pile.filter(sore).length));
     const rested = pool.filter(idle).sort((a, b) => rec(a).last.localeCompare(rec(b).last));
     // Extra practice for the weakest topic means its unseen sentences: one said well yesterday wouldn't move today.
+    // A form not met yet comes first: each form is taught once, as a new card with its hint and example, before
+    // reviews ask it (`again`).
     const worst = weak.find((t) => fresh.some((c) => c.topic === t));
-    const focus = fresh.filter((c) => c.topic === worst).slice(0, Math.ceil(n / 5));
+    const focus = fresh.filter((c) => c.topic === worst).sort((a, b) => met.has(formOf(a)) - met.has(formOf(b))).slice(0, Math.ceil(n / 5));
     // New frames: more sentences for frames already started, then (once every started frame has been said
     // at least once) one or two new frames, BLOCK sentences each.
     // New grammar: ROTATION topics at a time, in file order (so Lv2 waits for Lv1), each until it is known.
@@ -220,10 +233,12 @@ export function planSession({ items, hist, days, day, minutes, rand = Math.rando
   // A grammar or frame card coming back is asked in another sentence of its topic, one never answered (`as` names the card
   // the answer is recorded on): what has to stay is the grammar or the frame, not the sentence, and every day brings
   // sentences not seen — refitting a frame to new content is what a question at a conference asks for.
-  // The sentence comes from the far end of the topic, where new cards arrive last, and differs at each review (n).
+  // The sentence is in a form already met (a review never asks a form never taught: that is a new card's job, not a
+  // review's), mixed across those forms, since choosing the form is part of saying it. It comes from the far end of the
+  // topic, where new cards arrive last, and differs at each review (n).
   const taken = new Set(KINDS.flatMap((k) => chosen[k]).map((c) => c.id));
   const again = (phase) => (c) => {
-    const spare = SKILLS.has(c.kind) && rec(c) ? items.filter((x) => x.topic === c.topic && !x.held && !rec(x) && !taken.has(x.id)).sort((a, b) => b.nth - a.nth) : [];
+    const spare = SKILLS.has(c.kind) && rec(c) ? items.filter((x) => x.topic === c.topic && met.has(formOf(x)) && !x.held && !rec(x) && !taken.has(x.id)).sort((a, b) => b.nth - a.nth) : [];
     const other = spare[rec(c)?.n % spare.length];
     if (other) taken.add(other.id);
     return other ? { ...step(phase)(c), id: other.id, as: c.id } : step(phase)(c);

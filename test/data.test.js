@@ -28,6 +28,18 @@ test('research phrases (Lv3–5) are short: at most twelve words', () => {
   for (const c of levels.slice(2).flatMap((f) => f.decks.flatMap((d) => d.cards))) assert.ok(c.en.split(' ').length <= 12, `${c.id}: ${c.en}`);
 });
 
+// A review is asked only in a form already met, and a weak topic is taught its forms one by one, so a deck that mixes
+// grammar (the past perfect and the present perfect progressive …) names each card's form — all its cards or none.
+test('grammar forms: a deck names a form on every card or on none, and a named deck has two forms or more', () => {
+  for (const d of levels.slice(0, 2).flatMap((f) => f.decks)) {
+    const forms = d.cards.map((c) => c.form);
+    if (forms.every((x) => x == null)) continue;
+    assert.ok(forms.every((x) => /^[a-z]+(-[a-z]+)*$/.test(x ?? '')), d.id);
+    assert.ok(new Set(forms).size >= 2, d.id);
+  }
+  for (const c of levels.slice(2).flatMap((f) => f.decks.flatMap((d) => d.cards))) assert.equal(c.form, undefined, c.id);
+});
+
 test('the daily grammar decks (Lv1–2) each explain their grammar in one line', () => {
   for (const d of levels.slice(0, 2).flatMap((f) => f.decks)) assert.ok(d.note?.trim(), d.id);
 });

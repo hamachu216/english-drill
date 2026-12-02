@@ -146,6 +146,29 @@ test('a weak grammar topic is named and gets extra cards', () => {
   assert.ok(negs.every((s) => s.phase === 'review' || !hist[s.id]), 'the extras are unseen sentences, not ones said well yesterday');
 });
 
+test('a grammar topic none of whose cards was said unaided last time is weak, even with one card and a hint', () => {
+  const day = addDays(T, -1), said = (g) => (id) => [id, review(undefined, g, day)];
+  const hist = Object.fromEntries([...['b-conj-001', 'a-perfect-001', 'r-check-001'].map(said(HINT)), ...['b-past-001', 'b-past-002'].map(said(OK)), said(HINT)('b-past-003')]);
+  assert.deepEqual(weakTopics(items, hist), ['b-conj', 'a-perfect'], 'one card said unaided is enough to leave; replies are not grammar');
+});
+
+test('a weak topic is taught a form not met yet before more of the forms met', () => {
+  const met = ['a-perfect-001', 'a-perfect-002'], hist = Object.fromEntries(met.map((id) => [id, review(undefined, HINT, addDays(T, -1))]));
+  const taught = plan(hist, {}, T).filter((s) => byId.get(s.id).topic === 'a-perfect' && !hist[s.id] && !s.as).map((s) => byId.get(s.id));
+  assert.ok(taught.length, 'the weak topic gets a new card');
+  assert.ok(!met.some((id) => byId.get(id).form === taught[0].form), 'not the next sentence in the deck, which is a form met');
+});
+
+test('a grammar review is asked in a form already met, never one not taught yet', () => {
+  const met = ['a-perfect-001', 'a-perfect-002'], forms = new Set(met.map((id) => byId.get(id).form));
+  for (let i = 0; i < 6; i++) {
+    const hist = Object.fromEntries(met.map((id) => [id, { ...review(undefined, OK, addDays(T, -9)), n: i }]));
+    const asked = plan(hist, {}, T).filter((s) => met.includes(s.as));
+    assert.equal(asked.length, 2);
+    assert.ok(asked.every((s) => forms.has(byId.get(s.id).form)), JSON.stringify(asked));
+  }
+});
+
 test('a weak topic with no unseen sentences left gets only its misses back; the rest goes to other topics', () => {
   const be = items.filter((c) => c.topic === 'b-be' && !c.held), day = '2026-11-13', next = '2026-11-14';
   const hist = Object.fromEntries(be.map((c, i) => [c.id, review(undefined, i % 2 ? OK : MISS, day)]));
